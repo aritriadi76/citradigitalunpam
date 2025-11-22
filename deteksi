@@ -1,0 +1,133 @@
+# komparasi_deteksi_tepi.py
+import os
+import cv2
+import numpy as np
+from matplotlib import pyplot as plt
+import glob
+
+def find_image_in_cwd():
+    exts = ('*.jpg','*.jpeg','*.png','*.bmp','*.tif','*.tiff')
+    files = []
+    for e in exts:
+        files.extend(glob.glob(e))
+    return files[0] if files else None
+
+def create_synthetic_image(path='synthetic_test.png'):
+    # buat citra gradien sederhana + beberapa bentuk agar terlihat tepi
+    h, w = 512, 512
+    img = np.zeros((h,w), dtype=np.uint8)
+    # gradien horizontal
+    for x in range(w):
+        img[:, x] = np.clip((x / w) * 255, 0, 255)
+    # tambahkan bentuk: kotak dan lingkaran
+    cv2.rectangle(img, (50, 50), (200, 200), 255, -1)
+    cv2.circle(img, (350, 350), 80, 128, -1)
+    cv2.imwrite(path, img)
+    return path
+
+def to_uint8(img):
+    """Konversi nilai float/negatif ke 0-255 uint8"""
+    if img is None:
+        return None
+    # ambil absolut, normalisasi ke 0-255
+    img_abs = np.absolute(img)
+    maxv = img_abs.max() if img_abs.max() != 0 else 1.0
+    img_norm = (img_abs / maxv * 255.0).astype(np.uint8)
+    return img_norm
+
+def main():
+    print("Mulai program perbandingan deteksi tepi...")
+    # 1) coba baca gambar bernama 'gambar.jpg' dulu (sebagian user punya itu)
+    preferred = 'gambar.jpg'
+    if os.path.exists(preferred):
+        image_path = preferred
+        print(f"Menemukan file '{preferred}' di folder kerja.")
+    else:
+        # cari file gambar lain di current working directory
+        found = find_image_in_cwd()
+        if found:
+            image_path = found
+            print(f"Tidak ada '{preferred}', menggunakan file yang ditemukan: {found}")
+        else:
+            # buat citra sintetis agar program tetap bisa berjalan
+            image_path = create_synthetic_image()
+            print(f"Tidak menemukan file gambar di folder. Membuat citra uji: {image_path}")
+
+    # baca grayscale
+    img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
+    if img is None:
+        print(f"Gagal membaca citra dari {image_path}. Pastikan file bukan korup dan format didukung.")
+        return
+
+    # ---------------------------------------------------------
+    # Roberts (Roberta)
+    # ---------------------------------------------------------
+    # kernel Roberts (2x2)
+    kx = np.array([[1, 0],
+                   [0, -1]], dtype=np.float32)
+    ky = np.array([[0, 1],
+                   [-1, 0]], dtype=np.float32)
+    rx = cv2.filter2D(img.astype(np.float32), -1, kx)
+    ry = cv2.filter2D(img.astype(np.float32), -1, ky)
+    roberts = np.hypot(rx, ry)  # sqrt(rx^2 + ry^2)
+
+    # ---------------------------------------------------------
+    # Sobel
+    # ---------------------------------------------------------
+    sobelx = cv2.Sobel(img, cv2.CV_64F, 1, 0, ksize=3)
+    sobely = cv2.Sobel(img, cv2.CV_64F, 0, 1, ksize=3)
+    sobel = np.hypot(sobelx, sobely)
+
+    # ---------------------------------------------------------
+    # Prewitt
+    # ---------------------------------------------------------
+    kpx = np.array([[1, 0, -1],
+                    [1, 0, -1],
+                    [1, 0, -1]], dtype=np.float32)
+    kpy = np.array([[1, 1, 1],
+                    [0, 0, 0],
+                    [-1, -1, -1]], dtype=np.float32)
+    prewittx = cv2.filter2D(img.astype(np.float32), -1, kpx)
+    prewitty = cv2.filter2D(img.astype(np.float32), -1, kpy)
+    prewitt = np.hypot(prewittx, prewitty)
+
+    # ---------------------------------------------------------
+    # Laplacian
+    # ---------------------------------------------------------
+    lap = cv2.Laplacian(img, cv2.CV_64F)
+    laplacian = np.absolute(lap)
+
+    # Konversi ke uint8 untuk penyimpanan & tampilan
+    roberts_u8 = to_uint8(roberts)
+    sobel_u8 = to_uint8(sobel)
+    prewitt_u8 = to_uint8(prewitt)
+    laplacian_u8 = to_uint8(laplacian)
+
+    # Simpan hasil
+    out_files = {
+        'hasil_roberts.png': roberts_u8,
+        'hasil_sobel.png': sobel_u8,
+        'hasil_prewitt.png': prewitt_u8,
+        'hasil_laplacian.png': laplacian_u8
+    }
+    for fname, data in out_files.items():
+        cv2.imwrite(fname, data)
+        print(f"Tersimpan: {fname}")
+
+    # Tampilkan perbandingan menggunakan matplotlib
+    titles = ['Citra Asli', 'Roberts', 'Sobel', 'Prewitt', 'Laplacian']
+    images = [img, roberts_u8, sobel_u8, prewitt_u8, laplacian_u8]
+
+    plt.figure(figsize=(12,8))
+    for i in range(len(images)):
+        plt.subplot(2,3,i+1)
+        plt.imshow(images[i], cmap='gray')
+        plt.title(titles[i])
+        plt.axis('off')
+    plt.tight_layout()
+    plt.show()
+
+    print("Selesai.")
+
+if __name__ == '__main__':
+    main()
